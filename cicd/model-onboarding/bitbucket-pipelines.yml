@@ -1,0 +1,58 @@
+image: python:3.11
+
+definitions:
+  caches:
+    pip: ~/.cache/pip
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: Unit Tests (model-onboarding)
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - pytest -q tests
+      - step:
+          name: Validate Model Contract (PR)
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - ./scripts/validate_changed_models.sh
+
+  branches:
+    main:
+      - step:
+          name: Unit Tests (model-onboarding)
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - pytest -q tests
+      - step:
+          name: Validate Model Contract (main)
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - ./scripts/validate_changed_models.sh
+      - step:
+          name: Trigger Prefect Onboarding Flow
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - export MLFLOW_REGISTER_MODEL=true
+            - export MLFLOW_PROMOTE_TO_PRODUCTION=false
+            - export WAIT_FOR_PREFECT_RUN=true
+            - ./scripts/preflight_prefect_pipeline.sh
+            - ./scripts/register_prefect_deployment.sh
+            - python scripts/trigger_prefect_changed_models.py
+            - |
+              if [[ -n "${PLATFORM_RELOAD_URL:-}" ]]; then
+                curl -fsS -X POST \
+                  -H "Authorization: Bearer ${PLATFORM_RELOAD_TOKEN:-}" \
+                  "${PLATFORM_RELOAD_URL}" || true
+              fi

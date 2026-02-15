@@ -1,0 +1,135 @@
+name: CI-CD
+
+on:
+  push:
+    branches: ["develop", "main"]
+  pull_request:
+
+jobs:
+  model-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate model project contract
+        run: python scripts/ci/validate_model_project.py models/*
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare env file for docker compose
+        run: cp .env.example .env
+      - name: Build tester image
+        run: docker compose build tester
+      - name: Run tests in tester container
+        run: docker compose run --rm --no-deps tester python -m pytest -q
+
+  model-projects:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: pip install -r requirements/base.txt
+      - name: Validate changed model projects
+        run: ./scripts/ci/run_changed_models.sh
+
+  trigger-prefect:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    needs: [test, model-projects]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Prefect client
+        run: pip install prefect==2.20.4
+      - name: Trigger Prefect deployment for changed model projects
+        env:
+          PREFECT_API_URL: ${{ secrets.PREFECT_API_URL }}
+          PREFECT_API_KEY: ${{ secrets.PREFECT_API_KEY }}
+          PREFECT_AUTH_USER: ${{ secrets.PREFECT_AUTH_USER }}
+          PREFECT_AUTH_PASSWORD: ${{ secrets.PREFECT_AUTH_PASSWORD }}
+        run: python scripts/ci/trigger_prefect_changed_models.py
+
+  build-push-candidate:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    needs: [test, model-contract, model-projects, trigger-prefect]
+    strategy:
+      matrix:
+        include:
+          - name: fastapi
+            dockerfile: services/fastapi/Dockerfile
+          - name: mlflow
+            dockerfile: services/mlflow/Dockerfile
+          - name: prefect-worker
+            dockerfile: services/prefect/Dockerfile
+          - name: trainer
+            dockerfile: services/trainer/Dockerfile
+          - name: tester
+            dockerfile: services/tester/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push candidate image
+        run: |
+          docker build -f ${{ matrix.dockerfile }} -t ghcr.io/${{ github.repository }}/${{ matrix.name }}:sha-${{ github.sha }} .
+          docker push ghcr.io/${{ github.repository }}/${{ matrix.name }}:sha-${{ github.sha }}
+
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    needs: build-push-candidate
+    environment: dev
+    strategy:
+      matrix:
+        service: [fastapi, mlflow, prefect-worker, trainer, tester]
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote candidate to dev tag
+        run: |
+          docker pull ghcr.io/${{ github.repository }}/${{ matrix.service }}:sha-${{ github.sha }}
+          docker tag ghcr.io/${{ github.repository }}/${{ matrix.service }}:sha-${{ github.sha }} ghcr.io/${{ github.repository }}/${{ matrix.service }}:dev-${{ github.sha }}
+          docker push ghcr.io/${{ github.repository }}/${{ matrix.service }}:dev-${{ github.sha }}
+
+  deploy-prod:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: build-push-candidate
+    environment: prod
+    strategy:
+      matrix:
+        service: [fastapi, mlflow, prefect-worker, trainer, tester]
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote candidate to prod tag
+        run: |
+          docker pull ghcr.io/${{ github.repository }}/${{ matrix.service }}:sha-${{ github.sha }}
+          docker tag ghcr.io/${{ github.repository }}/${{ matrix.service }}:sha-${{ github.sha }} ghcr.io/${{ github.repository }}/${{ matrix.service }}:prod-${{ github.sha }}
+          docker push ghcr.io/${{ github.repository }}/${{ matrix.service }}:prod-${{ github.sha }}

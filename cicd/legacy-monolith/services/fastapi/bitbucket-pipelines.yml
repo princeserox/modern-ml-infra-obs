@@ -1,0 +1,45 @@
+# Component pipeline template for fastapi.
+# If this component is moved to its own repo, place this file at repo root.
+
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  services:
+    docker:
+      memory: 4096
+
+  steps:
+    - step: &build_push
+        name: Build/Push fastapi
+        services:
+          - docker
+        script:
+          - cd ../..
+          - ./scripts/cicd/build_component.sh fastapi
+
+    - step: &deploy_dev
+        name: Deploy fastapi (dev)
+        image: bitnami/kubectl:1.30
+        script:
+          - cd ../..
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh fastapi
+
+pipelines:
+  branches:
+    develop:
+      - step: *build_push
+      - step:
+          <<: *deploy_dev
+          deployment: dev
+    main:
+      - step: *build_push
+      - step:
+          <<: *deploy_dev
+          deployment: prod
+          trigger: manual

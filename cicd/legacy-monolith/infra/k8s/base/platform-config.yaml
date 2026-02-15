@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ml-platform-config
+  namespace: __NAMESPACE__
+data:
+  APP_ENV: "k8s"
+  FASTAPI_HOST: "0.0.0.0"
+  FASTAPI_PORT: "8000"
+  MLFLOW_TRACKING_URI: "http://mlflow:5000"
+  MLFLOW_MODEL_STAGE: "Production"
+  MODEL_CACHE_STAGE_REFRESH_SECONDS: "30"
+  MLFLOW_EXPORTER_PORT: "9105"
+  MLFLOW_EXPORTER_SCRAPE_INTERVAL_SECONDS: "30"
+  ORCHESTRATION_METRICS_ENABLED: "true"
+  ORCHESTRATION_METRICS_PORT: "9106"

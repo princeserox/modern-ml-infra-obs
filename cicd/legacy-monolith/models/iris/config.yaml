@@ -1,0 +1,17 @@
+model_name: iris-model
+default_stage: Production
+quality_gates:
+  min_accuracy: 0.80
+  min_f1_macro: 0.80
+features:
+  request_fields:
+    - sepal_length
+    - sepal_width
+    - petal_length
+    - petal_width
+training_data:
+  dataset_name: iris-training
+  version: latest
+  target_column: target
+  file_format: csv
+  test_size: 0.20

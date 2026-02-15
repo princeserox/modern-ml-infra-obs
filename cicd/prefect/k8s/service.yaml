@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: prefect-worker
+  namespace: __NAMESPACE__
+  labels:
+    app: prefect-worker
+spec:
+  selector:
+    app: prefect-worker
+  ports:
+    - name: metrics
+      port: 9106
+      targetPort: 9106

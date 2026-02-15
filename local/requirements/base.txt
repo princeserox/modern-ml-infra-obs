@@ -1,0 +1,2 @@
+-r common.txt
+pytest==8.3.2

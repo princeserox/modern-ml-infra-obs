@@ -1,0 +1,44 @@
+# Component pipeline template for prefect-worker.
+
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  services:
+    docker:
+      memory: 4096
+
+  steps:
+    - step: &build_push
+        name: Build/Push prefect-worker
+        services:
+          - docker
+        script:
+          - cd ../..
+          - ./scripts/cicd/build_component.sh prefect-worker
+
+    - step: &deploy
+        name: Deploy prefect-worker
+        image: bitnami/kubectl:1.30
+        script:
+          - cd ../..
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh prefect-worker
+
+pipelines:
+  branches:
+    develop:
+      - step: *build_push
+      - step:
+          <<: *deploy
+          deployment: dev
+    main:
+      - step: *build_push
+      - step:
+          <<: *deploy
+          deployment: prod
+          trigger: manual

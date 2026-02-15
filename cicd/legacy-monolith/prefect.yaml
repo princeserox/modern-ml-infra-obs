@@ -1,0 +1,28 @@
+name: ml-model-platform
+prefect-version: 2.20.4
+
+build: []
+push: []
+pull: []
+
+deployments:
+  - name: model-projects
+    version: "1"
+    tags:
+      - ml
+      - training
+      - testing
+      - promotion
+    description: >
+      Prefect deployment template for model projects.
+      For each selected model it runs train.py, then evaluate.py (tester gate),
+      then optionally promotes the trained model version.
+    entrypoint: src/ml_pipeline/orchestration/model_projects_flow.py:model_projects_flow
+    parameters:
+      selected_models: []
+      promote_on_pass: false
+    work_pool:
+      name: default-agent-pool
+      work_queue_name: default
+      job_variables: {}
+    schedule: null

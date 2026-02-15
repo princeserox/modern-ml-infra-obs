@@ -1,0 +1,9 @@
+model_id: churn
+owner: ds-team
+entrypoints:
+  train: models/churn/train.py
+  evaluate: models/churn/evaluate.py
+contract:
+  raw_input_schema_endpoint: /models/churn/parameters
+  prediction_endpoint: /predict/churn
+  requirements: models/churn/requirements.txt

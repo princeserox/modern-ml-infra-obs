@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: model-serving
+  namespace: __NAMESPACE__
+spec:
+  selector:
+    matchLabels:
+      app: model-serving
+  namespaceSelector:
+    matchNames:
+      - __NAMESPACE__
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

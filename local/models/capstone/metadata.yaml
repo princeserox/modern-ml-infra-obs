@@ -1,0 +1,9 @@
+model_id: capstone
+owner: ds-team
+entrypoints:
+  train: models/capstone/train.py
+  evaluate: models/capstone/evaluate.py
+contract:
+  raw_input_schema_endpoint: /models/capstone/parameters
+  prediction_endpoint: /predict/capstone
+  requirements: models/capstone/requirements.txt

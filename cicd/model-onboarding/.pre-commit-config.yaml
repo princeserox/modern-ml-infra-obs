@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: model-onboarding-contract
+        name: model-onboarding contract + pinned requirements
+        entry: python scripts/precommit_validate_models.py
+        language: system
+        pass_filenames: true
+        files: ^models/

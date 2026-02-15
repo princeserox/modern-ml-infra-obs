@@ -1,0 +1,91 @@
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  caches:
+    pip: ~/.cache/pip
+  services:
+    docker:
+      memory: 4096
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: Unit Tests (model-serving)
+          image: python:3.11
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - PYTHONPATH=src pytest -q tests
+
+  branches:
+    develop:
+      - step:
+          name: Unit Tests (model-serving)
+          image: python:3.11
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - PYTHONPATH=src pytest -q tests
+      - step:
+          name: Build and Push model-serving
+          services: [docker]
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE_TAG="${BITBUCKET_COMMIT}"
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/model-serving:${IMAGE_TAG}"
+            - docker build -t "${IMAGE}" .
+            - docker push "${IMAGE}"
+      - step:
+          name: Deploy model-serving (dev)
+          image: bitnami/kubectl:1.30
+          deployment: dev
+          script:
+            - mkdir -p ~/.kube
+            - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/model-serving:${BITBUCKET_COMMIT}"
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" -e "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl apply -f -
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/service.yaml | kubectl apply -f -
+            - |
+              if [[ "${ENABLE_SERVICEMONITOR:-false}" == "true" ]]; then
+                sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/servicemonitor.yaml | kubectl apply -f -
+              fi
+
+    main:
+      - step:
+          name: Unit Tests (model-serving)
+          image: python:3.11
+          caches:
+            - pip
+          script:
+            - pip install --no-cache-dir -r requirements-ci.txt
+            - PYTHONPATH=src pytest -q tests
+      - step:
+          name: Build and Push model-serving
+          services: [docker]
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE_TAG="${BITBUCKET_COMMIT}"
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/model-serving:${IMAGE_TAG}"
+            - docker build -t "${IMAGE}" .
+            - docker push "${IMAGE}"
+      - step:
+          name: Deploy model-serving (prod)
+          image: bitnami/kubectl:1.30
+          deployment: prod
+          trigger: manual
+          script:
+            - mkdir -p ~/.kube
+            - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/model-serving:${BITBUCKET_COMMIT}"
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" -e "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl apply -f -
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/service.yaml | kubectl apply -f -
+            - |
+              if [[ "${ENABLE_SERVICEMONITOR:-false}" == "true" ]]; then
+                sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/servicemonitor.yaml | kubectl apply -f -
+              fi

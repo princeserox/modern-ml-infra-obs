@@ -1,0 +1,161 @@
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  services:
+    docker:
+      memory: 4096
+
+  steps:
+    - step: &platform_tests
+        name: Platform Tests
+        image: python:3.11
+        script:
+          - pip install --no-cache-dir -r requirements/tester.txt
+          - PYTHONPATH=src pytest -q tests
+
+    - step: &validate_models
+        name: Validate Changed Models
+        image: python:3.11
+        script:
+          - pip install --no-cache-dir -r requirements/base.txt
+          - ./scripts/ci/run_changed_models.sh
+
+    - step: &build_fastapi
+        name: Build/Push fastapi
+        services:
+          - docker
+        script:
+          - ./scripts/cicd/build_component.sh fastapi
+
+    - step: &build_mlflow
+        name: Build/Push mlflow
+        services:
+          - docker
+        script:
+          - ./scripts/cicd/build_component.sh mlflow
+
+    - step: &build_prefect_worker
+        name: Build/Push prefect-worker
+        services:
+          - docker
+        script:
+          - ./scripts/cicd/build_component.sh prefect-worker
+
+    - step: &build_mlflow_exporter
+        name: Build/Push mlflow-exporter
+        services:
+          - docker
+        script:
+          - ./scripts/cicd/build_component.sh mlflow-exporter
+
+    - step: &deploy_fastapi
+        name: Deploy fastapi
+        image: bitnami/kubectl:1.30
+        script:
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh fastapi
+
+    - step: &deploy_mlflow
+        name: Deploy mlflow
+        image: bitnami/kubectl:1.30
+        script:
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh mlflow
+
+    - step: &deploy_prefect_worker
+        name: Deploy prefect-worker
+        image: bitnami/kubectl:1.30
+        script:
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh prefect-worker
+
+    - step: &deploy_mlflow_exporter
+        name: Deploy mlflow-exporter
+        image: bitnami/kubectl:1.30
+        script:
+          - mkdir -p ~/.kube
+          - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+          - export IMAGE_TAG="${BITBUCKET_COMMIT}"
+          - ./scripts/cicd/deploy_component.sh mlflow-exporter
+
+pipelines:
+  pull-requests:
+    "**":
+      - step: *platform_tests
+      - step: *validate_models
+
+  branches:
+    develop:
+      - step: *platform_tests
+      - step: *validate_models
+      - parallel:
+          - step: *build_fastapi
+          - step: *build_mlflow
+          - step: *build_prefect_worker
+          - step: *build_mlflow_exporter
+      - parallel:
+          - step:
+              <<: *deploy_fastapi
+              deployment: dev
+          - step:
+              <<: *deploy_mlflow
+              deployment: dev
+          - step:
+              <<: *deploy_prefect_worker
+              deployment: dev
+          - step:
+              <<: *deploy_mlflow_exporter
+              deployment: dev
+
+    main:
+      - step: *platform_tests
+      - step: *validate_models
+      - parallel:
+          - step: *build_fastapi
+          - step: *build_mlflow
+          - step: *build_prefect_worker
+          - step: *build_mlflow_exporter
+      - parallel:
+          - step:
+              <<: *deploy_fastapi
+              deployment: prod
+              trigger: manual
+          - step:
+              <<: *deploy_mlflow
+              deployment: prod
+              trigger: manual
+          - step:
+              <<: *deploy_prefect_worker
+              deployment: prod
+              trigger: manual
+          - step:
+              <<: *deploy_mlflow_exporter
+              deployment: prod
+              trigger: manual
+
+  custom:
+    deploy-fastapi-dev:
+      - step:
+          <<: *deploy_fastapi
+          deployment: dev
+    deploy-mlflow-dev:
+      - step:
+          <<: *deploy_mlflow
+          deployment: dev
+    deploy-prefect-worker-dev:
+      - step:
+          <<: *deploy_prefect_worker
+          deployment: dev
+    deploy-mlflow-exporter-dev:
+      - step:
+          <<: *deploy_mlflow_exporter
+          deployment: dev

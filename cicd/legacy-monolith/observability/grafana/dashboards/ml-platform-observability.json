@@ -1,0 +1,375 @@
+{
+  "id": null,
+  "uid": "ml-platform-obsv",
+  "title": "ML Platform Observability",
+  "tags": ["ml", "observability", "platform"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 3,
+  "refresh": "15s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "FastAPI Uptime (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success{instance=\"http://fastapi:8000/health\"}[24h]) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "MLflow Uptime (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success{instance=\"http://mlflow:5000\"}[24h]) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "MinIO Uptime (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success{instance=\"http://minio:9000/minio/health/live\"}[24h]) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Registry Scrape Health",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
+      "targets": [
+        {
+          "expr": "mlflow_exporter_scrape_success",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Fail"},
+                "1": {"text": "Healthy"}
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "HTTP Request Rate by Path",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+      "targets": [
+        {
+          "expr": "sum(rate(fastapi_http_requests_total{path!=\"/metrics\"}[5m])) by (path)",
+          "legendFormat": "{{path}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "p95 API Latency by Path (s)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fastapi_http_request_duration_seconds_bucket{path!=\"/metrics\"}[5m])) by (le, path))",
+          "legendFormat": "{{path}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Prediction Throughput by Model",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 13},
+      "targets": [
+        {
+          "expr": "sum(rate(fastapi_predict_requests_total{outcome=\"success\"}[5m])) by (model_id, model_uri)",
+          "legendFormat": "{{model_id}} {{model_uri}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Prediction Errors by Model",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
+      "targets": [
+        {
+          "expr": "sum(rate(fastapi_predict_requests_total{outcome=\"error\"}[5m])) by (model_id, model_uri)",
+          "legendFormat": "{{model_id}} {{model_uri}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Registered Versions by Stage",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 21},
+      "targets": [
+        {
+          "expr": "sum(mlflow_model_versions_by_stage) by (model_name, current_stage)",
+          "legendFormat": "{{model_name}} {{current_stage}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Model Pushes by User",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21},
+      "targets": [
+        {
+          "expr": "count(mlflow_model_version_info) by (model_name, pushed_by)",
+          "legendFormat": "{{model_name}} by {{pushed_by}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Production Model Version",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 29},
+      "targets": [
+        {
+          "expr": "mlflow_model_production_version",
+          "legendFormat": "{{model_name}} v{{version}} by {{pushed_by}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Feature Drift Max Z-Score",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 37},
+      "targets": [
+        {
+          "expr": "max(fastapi_feature_drift_zscore) by (model_id, feature)",
+          "legendFormat": "{{model_id}} {{feature}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Feedback p95 Lag (seconds)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 37},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fastapi_feedback_lag_seconds_bucket[5m])) by (le, model_id))",
+          "legendFormat": "{{model_id}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Online Feedback Accuracy",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 45},
+      "targets": [
+        {
+          "expr": "sum(rate(fastapi_feedback_total{outcome=\"correct\"}[15m])) by (model_id) / clamp_min(sum(rate(fastapi_feedback_total{outcome=~\"correct|incorrect\"}[15m])) by (model_id), 1)",
+          "legendFormat": "{{model_id}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Orchestration Run Rate by Outcome",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 53},
+      "targets": [
+        {
+          "expr": "sum(rate(orchestration_runs_total[5m])) by (runner, mode, outcome)",
+          "legendFormat": "{{runner}} {{mode}} {{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Orchestration p95 Runtime (s)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 53},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(orchestration_run_duration_seconds_bucket[5m])) by (le, runner, mode))",
+          "legendFormat": "{{runner}} {{mode}} p95",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Dependency Install Failures",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 61},
+      "targets": [
+        {
+          "expr": "sum(rate(orchestration_dependency_install_total{outcome=\"error\"}[5m])) by (model_id, runner)",
+          "legendFormat": "{{model_id}} {{runner}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Container Lifecycle Errors (Timeout/Kill/Exit)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 61},
+      "targets": [
+        {
+          "expr": "sum(rate(orchestration_container_events_total{event=~\"timeout|kill_error|remove_error|exit_error|docker_error\"}[5m])) by (model_id, runner, event)",
+          "legendFormat": "{{model_id}} {{runner}} {{event}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Prefect Server Uptime (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 69},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success{instance=\"http://prefect-server:4200/api/health\"}[24h]) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Prefect Proxy Uptime (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 5, "w": 6, "x": 6, "y": 69},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success{instance=\"http://prefect-proxy:4200/api/health\"}[24h]) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Platform Uptime by Component (24h)",
+      "datasource": "Prometheus",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 74},
+      "targets": [
+        {
+          "expr": "avg_over_time(probe_success[24h]) * 100",
+          "legendFormat": "{{instance}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true
+      }
+    }
+  ]
+}

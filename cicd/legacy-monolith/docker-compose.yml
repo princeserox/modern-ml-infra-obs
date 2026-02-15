@@ -1,0 +1,77 @@
+services:
+  mlflow:
+    build:
+      context: .
+      dockerfile: services/mlflow/Dockerfile
+    environment:
+      MLFLOW_BACKEND_STORE_URI: ${MLFLOW_BACKEND_STORE_URI}
+      MLFLOW_ARTIFACT_ROOT: ${MLFLOW_ARTIFACT_ROOT}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      MLFLOW_S3_ENDPOINT_URL: ${MLFLOW_S3_ENDPOINT_URL}
+    ports:
+      - "5001:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: services/fastapi/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-k8s}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      MLFLOW_MODEL_STAGE: ${MLFLOW_MODEL_STAGE:-Production}
+      MLFLOW_MODEL_VERSION: ${MLFLOW_MODEL_VERSION:-}
+      DATA_REGISTRY_DB_DSN: ${DATA_REGISTRY_DB_DSN}
+      FASTAPI_HOST: ${FASTAPI_HOST:-0.0.0.0}
+      FASTAPI_PORT: ${FASTAPI_PORT:-8000}
+      MODEL_CACHE_STAGE_REFRESH_SECONDS: ${MODEL_CACHE_STAGE_REFRESH_SECONDS:-30}
+    ports:
+      - "8000:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mlflow-exporter:
+    build:
+      context: .
+      dockerfile: services/observability/Dockerfile
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      MLFLOW_EXPORTER_PORT: ${MLFLOW_EXPORTER_PORT:-9105}
+      MLFLOW_EXPORTER_SCRAPE_INTERVAL_SECONDS: ${MLFLOW_EXPORTER_SCRAPE_INTERVAL_SECONDS:-30}
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "9105:9105"
+
+  prefect-worker:
+    profiles: ["prefect"]
+    build:
+      context: .
+      dockerfile: services/prefect/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-k8s}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      DATA_REGISTRY_DB_DSN: ${DATA_REGISTRY_DB_DSN}
+      PREFECT_API_URL: ${PREFECT_API_URL}
+      PREFECT_API_KEY: ${PREFECT_API_KEY:-}
+      PREFECT_AUTH_USER: ${PREFECT_AUTH_USER:-}
+      PREFECT_AUTH_PASSWORD: ${PREFECT_AUTH_PASSWORD:-}
+      MODEL_RUN_IN_CONTAINERS: ${MODEL_RUN_IN_CONTAINERS:-false}
+      MODEL_RUN_FALLBACK_TO_PROCESS: ${MODEL_RUN_FALLBACK_TO_PROCESS:-false}
+      ORCHESTRATION_METRICS_ENABLED: ${ORCHESTRATION_METRICS_ENABLED:-true}
+      ORCHESTRATION_METRICS_PORT: ${ORCHESTRATION_METRICS_PORT:-9106}
+      MODEL_RUN_TIMEOUT_SECONDS: ${MODEL_RUN_TIMEOUT_SECONDS:-1800}
+    ports:
+      - "9106:9106"

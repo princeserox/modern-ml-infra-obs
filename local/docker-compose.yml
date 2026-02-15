@@ -1,0 +1,282 @@
+x-ml-env: &ml-env
+  MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+  MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-iris-model}
+  MLFLOW_MODEL_STAGE: ${MLFLOW_MODEL_STAGE:-Production}
+  MLFLOW_MODEL_VERSION: ${MLFLOW_MODEL_VERSION:-}
+  MLFLOW_REGISTER_MODEL: ${MLFLOW_REGISTER_MODEL:-true}
+  MLFLOW_PROMOTE_TO_PRODUCTION: ${MLFLOW_PROMOTE_TO_PRODUCTION:-false}
+  MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-demo-iris}
+  MIN_ACCURACY_THRESHOLD: ${MIN_ACCURACY_THRESHOLD:-0.8}
+  MIN_F1_THRESHOLD: ${MIN_F1_THRESHOLD:-0.8}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+  MLFLOW_S3_ENDPOINT_URL: ${MLFLOW_S3_ENDPOINT_URL:-http://minio:9000}
+  APP_DB_USER: ${APP_DB_USER:-app}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+  APP_DB_NAME: ${APP_DB_NAME:-app}
+  APP_DB_HOST: ${APP_DB_HOST:-app-db}
+  APP_DB_PORT: ${APP_DB_PORT:-5432}
+  DATA_REGISTRY_DB_DSN: ${DATA_REGISTRY_DB_DSN:-postgresql://app:${APP_DB_PASSWORD}@app-db:5432/app}
+  DATA_REGISTRY_DEFAULT_VERSION: ${DATA_REGISTRY_DEFAULT_VERSION:-latest}
+  ALLOW_DATASET_CONTRACT_FALLBACK: ${ALLOW_DATASET_CONTRACT_FALLBACK:-true}
+
+services:
+  app-db:
+    profiles: ["appdb"]
+    image: postgres:15.8
+    environment:
+      POSTGRES_USER: ${APP_DB_USER}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD}
+      POSTGRES_DB: ${APP_DB_NAME}
+    ports:
+      - "5432:5432"
+    volumes:
+      - app_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER} -d ${APP_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mlflow-db:
+    image: postgres:15.8
+    environment:
+      POSTGRES_USER: ${MLFLOW_DB_USER}
+      POSTGRES_PASSWORD: ${MLFLOW_DB_PASSWORD}
+      POSTGRES_DB: ${MLFLOW_DB_NAME}
+    ports:
+      - "5433:5432"
+    volumes:
+      - mlflow_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${MLFLOW_DB_USER} -d ${MLFLOW_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2024-06-29T01-20-47Z}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2024-06-29T01-20-47Z}
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD}; do sleep 2; done;
+      mc mb -p local/${MINIO_BUCKET:-mlflow-artifacts} || true;
+      exit 0;
+      "
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: services/mlflow/Dockerfile
+    environment:
+      MLFLOW_BACKEND_STORE_URI: ${MLFLOW_BACKEND_STORE_URI}
+      MLFLOW_ARTIFACT_ROOT: ${MLFLOW_ARTIFACT_ROOT}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      MLFLOW_S3_ENDPOINT_URL: ${MLFLOW_S3_ENDPOINT_URL:-http://minio:9000}
+    ports:
+      - "5001:5000"
+    depends_on:
+      mlflow-db:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  trainer:
+    build:
+      context: .
+      dockerfile: services/trainer/Dockerfile
+    environment:
+      <<: *ml-env
+      APP_ENV: ${APP_ENV:-local}
+    volumes:
+      - ../capstone:/external/capstone:ro
+    depends_on:
+      mlflow:
+        condition: service_healthy
+
+  tester:
+    build:
+      context: .
+      dockerfile: services/tester/Dockerfile
+    environment:
+      <<: *ml-env
+      APP_ENV: ${APP_ENV:-local}
+    depends_on:
+      mlflow:
+        condition: service_healthy
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: services/fastapi/Dockerfile
+    environment:
+      <<: *ml-env
+      FASTAPI_HOST: ${FASTAPI_HOST:-0.0.0.0}
+      FASTAPI_PORT: ${FASTAPI_PORT:-8000}
+    volumes:
+      - ./src:/app/src
+      - ./models:/app/models
+    ports:
+      - "8000:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mlflow-exporter:
+    build:
+      context: .
+      dockerfile: services/observability/Dockerfile
+    environment:
+      <<: *ml-env
+      MLFLOW_EXPORTER_PORT: ${MLFLOW_EXPORTER_PORT:-9105}
+      MLFLOW_EXPORTER_SCRAPE_INTERVAL_SECONDS: ${MLFLOW_EXPORTER_SCRAPE_INTERVAL_SECONDS:-30}
+    ports:
+      - "9105:9105"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9105/metrics', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    command:
+      - --config.file=/etc/blackbox_exporter/blackbox.yml
+    volumes:
+      - ./observability/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
+    ports:
+      - "9115:9115"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      fastapi:
+        condition: service_healthy
+      mlflow-exporter:
+        condition: service_healthy
+      blackbox-exporter:
+        condition: service_started
+
+  grafana:
+    image: grafana/grafana:11.1.4
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_DEFAULT_THEME: light
+      GF_INSTALL_PLUGINS: ""
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  prefect-server:
+    profiles: ["prefect"]
+    image: prefecthq/prefect:2.20.4-python3.11
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_UI_URL: http://localhost:4200
+
+  prefect-auth-init:
+    profiles: ["prefect"]
+    image: httpd:2.4-alpine
+    volumes:
+      - prefect_auth:/auth
+    command: >
+      /bin/sh -c "htpasswd -Bbc /auth/.htpasswd ${PREFECT_AUTH_USER} ${PREFECT_AUTH_PASSWORD}"
+
+  prefect-proxy:
+    profiles: ["prefect"]
+    image: nginx:1.27-alpine
+    depends_on:
+      - prefect-server
+      - prefect-auth-init
+    volumes:
+      - ./infra/nginx/prefect.conf:/etc/nginx/conf.d/default.conf:ro
+      - prefect_auth:/etc/nginx/auth:ro
+    ports:
+      - "4200:4200"
+
+  prefect-init:
+    profiles: ["prefect"]
+    image: prefecthq/prefect:2.20.4-python3.11
+    environment:
+      PREFECT_API_URL: http://${PREFECT_AUTH_USER}:${PREFECT_AUTH_PASSWORD}@prefect-proxy:4200/api
+      PREFECT_API_KEY: ${PREFECT_API_KEY:-}
+    depends_on:
+      - prefect-proxy
+    command: >
+      /bin/sh -c "prefect work-pool create default-agent-pool --type process || true"
+
+  prefect-worker:
+    profiles: ["prefect"]
+    build:
+      context: .
+      dockerfile: services/prefect/Dockerfile
+    environment:
+      <<: *ml-env
+      PREFECT_API_URL: http://${PREFECT_AUTH_USER}:${PREFECT_AUTH_PASSWORD}@prefect-proxy:4200/api
+      PREFECT_API_KEY: ${PREFECT_API_KEY:-}
+      MODEL_RUN_IN_CONTAINERS: ${MODEL_RUN_IN_CONTAINERS:-true}
+      MODEL_RUN_FALLBACK_TO_PROCESS: ${MODEL_RUN_FALLBACK_TO_PROCESS:-false}
+      ORCHESTRATION_METRICS_ENABLED: ${ORCHESTRATION_METRICS_ENABLED:-true}
+      ORCHESTRATION_METRICS_PORT: ${ORCHESTRATION_METRICS_PORT:-9106}
+      TRAINER_IMAGE: ${TRAINER_IMAGE:-newproject-trainer}
+      TESTER_IMAGE: ${TESTER_IMAGE:-newproject-tester}
+      DOCKER_NETWORK_NAME: ${DOCKER_NETWORK_NAME:-newproject_default}
+      MODEL_RUN_TIMEOUT_SECONDS: ${MODEL_RUN_TIMEOUT_SECONDS:-1800}
+    volumes:
+      - ./src:/app/src
+      - ./models:/app/models
+      - ./scripts:/app/scripts
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - prefect-proxy
+      - prefect-init
+      - mlflow
+
+volumes:
+  app_db_data:
+  mlflow_db_data:
+  minio_data:
+  grafana_data:
+  prefect_auth:

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ml-platform-config
+  namespace: __NAMESPACE__
+data:
+  APP_ENV: "k8s"
+  FASTAPI_HOST: "0.0.0.0"
+  FASTAPI_PORT: "8000"
+  MLFLOW_EXPERIMENT_NAME: "ml-platform"
+  MLFLOW_MODEL_STAGE: "Production"
+  MODEL_RUN_IN_CONTAINERS: "false"
+  MODEL_RUN_FALLBACK_TO_PROCESS: "false"
+  ORCHESTRATION_METRICS_ENABLED: "true"
+  ORCHESTRATION_METRICS_PORT: "9106"

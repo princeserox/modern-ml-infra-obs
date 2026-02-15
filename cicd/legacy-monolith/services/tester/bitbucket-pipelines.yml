@@ -1,0 +1,38 @@
+# Component pipeline template for tester image publishing.
+
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  services:
+    docker:
+      memory: 4096
+
+pipelines:
+  branches:
+    develop:
+      - step:
+          name: Build/Push tester
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE_TAG="${BITBUCKET_COMMIT}"
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/tester:${IMAGE_TAG}"
+            - cd ../..
+            - docker build -f services/tester/Dockerfile -t "${IMAGE}" .
+            - docker push "${IMAGE}"
+    main:
+      - step:
+          name: Build/Push tester
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE_TAG="${BITBUCKET_COMMIT}"
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/tester:${IMAGE_TAG}"
+            - cd ../..
+            - docker build -f services/tester/Dockerfile -t "${IMAGE}" .
+            - docker push "${IMAGE}"

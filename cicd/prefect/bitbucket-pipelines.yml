@@ -1,0 +1,51 @@
+image: docker:24.0.9
+
+options:
+  docker: true
+
+definitions:
+  services:
+    docker:
+      memory: 4096
+
+pipelines:
+  branches:
+    develop:
+      - step:
+          name: Build and Push prefect-worker
+          services: [docker]
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/prefect-worker:${BITBUCKET_COMMIT}"
+            - docker build -t "${IMAGE}" .
+            - docker push "${IMAGE}"
+      - step:
+          name: Deploy prefect-worker (dev)
+          image: bitnami/kubectl:1.30
+          deployment: dev
+          script:
+            - mkdir -p ~/.kube
+            - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/prefect-worker:${BITBUCKET_COMMIT}"
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" -e "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl apply -f -
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/service.yaml | kubectl apply -f -
+    main:
+      - step:
+          name: Build and Push prefect-worker
+          services: [docker]
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/prefect-worker:${BITBUCKET_COMMIT}"
+            - docker build -t "${IMAGE}" .
+            - docker push "${IMAGE}"
+      - step:
+          name: Deploy prefect-worker (prod)
+          image: bitnami/kubectl:1.30
+          deployment: prod
+          trigger: manual
+          script:
+            - mkdir -p ~/.kube
+            - echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
+            - IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/prefect-worker:${BITBUCKET_COMMIT}"
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" -e "s|__IMAGE__|${IMAGE}|g" k8s/deployment.yaml | kubectl apply -f -
+            - sed -e "s|__NAMESPACE__|${K8S_NAMESPACE}|g" k8s/service.yaml | kubectl apply -f -

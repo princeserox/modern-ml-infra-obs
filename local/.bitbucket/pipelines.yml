@@ -1,0 +1,106 @@
+image: docker:24.0.9
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: Test (Tester Container)
+          services:
+            - docker
+          script:
+            - cp .env.example .env
+            - docker compose build tester
+            - docker compose run --rm --no-deps tester python -m pytest -q
+
+  branches:
+    develop:
+      - step:
+          name: Test (Tester Container)
+          services:
+            - docker
+          script:
+            - cp .env.example .env
+            - docker compose build tester
+            - docker compose run --rm --no-deps tester python -m pytest -q
+      - step:
+          name: Trigger Prefect Deployment
+          image: python:3.11
+          script:
+            - pip install prefect==2.20.4
+            - python scripts/ci/trigger_prefect_changed_models.py
+      - step:
+          name: Build and Push Candidate Images
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin $IMAGE_REGISTRY
+            - |
+              for service in fastapi mlflow prefect-worker trainer tester; do
+                case "$service" in
+                  prefect-worker) dockerfile="services/prefect/Dockerfile" ;;
+                  *) dockerfile="services/$service/Dockerfile" ;;
+                esac
+                docker build -f "$dockerfile" -t "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT" .
+                docker push "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT"
+              done
+      - step:
+          name: Promote Candidate to Dev Tags
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin $IMAGE_REGISTRY
+            - |
+              for service in fastapi mlflow prefect-worker trainer tester; do
+                docker pull "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT"
+                docker tag "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT" "$IMAGE_REGISTRY/$service:dev-$BITBUCKET_COMMIT"
+                docker push "$IMAGE_REGISTRY/$service:dev-$BITBUCKET_COMMIT"
+              done
+
+    main:
+      - step:
+          name: Test (Tester Container)
+          services:
+            - docker
+          script:
+            - cp .env.example .env
+            - docker compose build tester
+            - docker compose run --rm --no-deps tester python -m pytest -q
+      - step:
+          name: Trigger Prefect Deployment
+          image: python:3.11
+          script:
+            - pip install prefect==2.20.4
+            - python scripts/ci/trigger_prefect_changed_models.py
+      - step:
+          name: Build and Push Candidate Images
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin $IMAGE_REGISTRY
+            - |
+              for service in fastapi mlflow prefect-worker trainer tester; do
+                case "$service" in
+                  prefect-worker) dockerfile="services/prefect/Dockerfile" ;;
+                  *) dockerfile="services/$service/Dockerfile" ;;
+                esac
+                docker build -f "$dockerfile" -t "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT" .
+                docker push "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT"
+              done
+      - step:
+          name: Promote Candidate to Prod Tags (Manual Approval)
+          trigger: manual
+          services:
+            - docker
+          script:
+            - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin $IMAGE_REGISTRY
+            - |
+              for service in fastapi mlflow prefect-worker trainer tester; do
+                docker pull "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT"
+                docker tag "$IMAGE_REGISTRY/$service:sha-$BITBUCKET_COMMIT" "$IMAGE_REGISTRY/$service:prod-$BITBUCKET_COMMIT"
+                docker push "$IMAGE_REGISTRY/$service:prod-$BITBUCKET_COMMIT"
+              done
+
+definitions:
+  services:
+    docker:
+      memory: 3072

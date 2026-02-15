@@ -1,0 +1,16 @@
+model_name: template-model
+experiment_name: template-model
+default_stage: Production
+training_data:
+  dataset_name: template-model-training
+  version: latest
+  target_column: target
+  file_format: csv
+  uri_env: TEMPLATE_MODEL_DATASET_URI
+features:
+  request_fields:
+    - feature_1
+    - feature_2
+    - feature_3
+    - feature_4
+    - feature_5

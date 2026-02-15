@@ -1,0 +1,8 @@
+model_id: template-model
+owner: ds-team
+entrypoints:
+  train: models/TEMPLATE/train.py
+  evaluate: models/TEMPLATE/evaluate.py
+contract:
+  raw_input_schema_endpoint: /models/template-model/parameters
+  prediction_endpoint: /predict/template-model

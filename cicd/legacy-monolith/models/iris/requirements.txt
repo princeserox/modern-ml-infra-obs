@@ -1,0 +1,2 @@
+# Model-specific dependencies for iris train/evaluate runtime.
+# Shared platform deps are provided by requirements/common.txt.

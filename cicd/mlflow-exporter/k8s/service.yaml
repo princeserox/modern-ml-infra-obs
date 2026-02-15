@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-exporter
+  namespace: __NAMESPACE__
+  labels:
+    app: mlflow-exporter
+spec:
+  selector:
+    app: mlflow-exporter
+  ports:
+    - name: http
+      port: 9105
+      targetPort: 9105

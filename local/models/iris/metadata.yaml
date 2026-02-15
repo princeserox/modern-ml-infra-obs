@@ -1,0 +1,9 @@
+model_id: iris
+owner: ds-team
+entrypoints:
+  train: models/iris/train.py
+  evaluate: models/iris/evaluate.py
+contract:
+  raw_input_schema_endpoint: /models/iris/parameters
+  prediction_endpoint: /predict/iris
+  requirements: models/iris/requirements.txt

@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastapi-ml-serving
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: fastapi-ml-serving
+  template:
+    metadata:
+      labels:
+        app: fastapi-ml-serving
+    spec:
+      containers:
+        - name: fastapi
+          image: ghcr.io/your-org/fastapi:prod-<git-sha>
+          ports:
+            - containerPort: 8000
+          env:
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow:5000
+            - name: MLFLOW_MODEL_NAME
+              value: iris-model
+            - name: MLFLOW_MODEL_STAGE
+              value: Production
+            - name: MLFLOW_MODEL_VERSION
+              value: ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastapi-ml-serving
+spec:
+  selector:
+    app: fastapi-ml-serving
+  ports:
+    - port: 80
+      targetPort: 8000

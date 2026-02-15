@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-exporter
+  namespace: __NAMESPACE__
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow-exporter
+  template:
+    metadata:
+      labels:
+        app: mlflow-exporter
+    spec:
+      containers:
+        - name: mlflow-exporter
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: platform-secrets
+          ports:
+            - containerPort: 9105

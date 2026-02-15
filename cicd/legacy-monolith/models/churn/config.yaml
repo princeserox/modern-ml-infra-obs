@@ -1,0 +1,18 @@
+model_name: churn-model
+default_stage: Production
+quality_gates:
+  min_accuracy: 0.75
+  min_f1_macro: 0.75
+features:
+  request_fields:
+    - age
+    - monthly_charges
+    - tenure_months
+    - support_tickets
+    - contract_months
+training_data:
+  dataset_name: churn-training
+  version: latest
+  target_column: target
+  file_format: csv
+  test_size: 0.20
